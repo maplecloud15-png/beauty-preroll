@@ -3,80 +3,171 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Beauty Pre-Roll Player</title>
 <style>
-html,body,#player {
-    margin:0;
-    width:100%;
-    height:100%;
-    overflow:hidden;
-    background:#000;
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+#player {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #000;
+}
+#player iframe {
+  width: 100% !important;
+  height: 100% !important;
 }
 </style>
 </head>
 <body>
 <div id="player"></div>
+
 <script>
 (() => {
-    const id = new URLSearchParams(location.search).get('v');
+  "use strict";
 
-    function send(type, detail = {}) {
-        parent.postMessage({
-            source: 'beauty-preroll-wrapper',
-            type,
-            ...detail
-        }, '*');
+  const SOURCE = "beauty-preroll-wrapper";
+  const PARENT_ORIGIN = "https://www.youtube.com";
+
+  let player = null;
+  let ready = false;
+  let started = false;
+  let lastState = null;
+  let apiFailed = false;
+
+  function send(type, extra = {}) {
+    window.parent.postMessage({
+      source: SOURCE,
+      type,
+      ...extra
+    }, PARENT_ORIGIN);
+  }
+
+  function getVideoId() {
+    const id = new URLSearchParams(location.search).get("v");
+    return /^[a-zA-Z0-9_-]{11}$/.test(id || "") ? id : null;
+  }
+
+  function reportError(message, code) {
+    send("error", {
+      message: message || "YouTube player error",
+      code: code ?? null
+    });
+  }
+
+  window.onYouTubeIframeAPIReady = function() {
+    const videoId = getVideoId();
+
+    if (!videoId) {
+      reportError("Invalid video ID");
+      return;
     }
 
-    if (!id || !/^[\w-]{11}$/.test(id)) {
-        send('error', {message:'Invalid advertisement video ID.'});
-        return;
-    }
+    try {
+      player = new YT.Player("player", {
+        videoId,
+        width: "100%",
+        height: "100%",
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          playsinline: 1,
+          rel: 0,
+          modestbranding: 1,
+          enablejsapi: 1,
+          origin: location.origin
+        },
+        events: {
+          onReady(event) {
+            ready = true;
+            send("ready");
 
-    let player;
+            // The parent also sends a play command after receiving ready.
+            // This initial attempt helps when autoplay is permitted.
+            try {
+              event.target.playVideo();
+            } catch (_) {}
+          },
 
-    window.onYouTubeIframeAPIReady = () => {
-        player = new YT.Player('player', {
-            videoId: id,
-            playerVars: {
-                autoplay: 1,
-                controls: 0,
-                playsinline: 1,
-                rel: 0,
-                origin: location.origin
-            },
-            events: {
-                onReady: event => {
-                    send('ready');
-                    event.target.playVideo();
-                },
-                onStateChange: event => {
-                    if (event.data === YT.PlayerState.ENDED) {
-                        send('ended');
-                    }
-                },
-                onError: event => {
-                    send('error', {
-                        message: 'YouTube player error ' + event.data
-                    });
-                }
+          onStateChange(event) {
+            lastState = event.data;
+
+            if (event.data === YT.PlayerState.PLAYING) {
+              started = true;
+              send("playing", {
+                currentTime: player.getCurrentTime(),
+                duration: player.getDuration()
+              });
             }
-        });
-    };
 
-    window.onmessage = event => {
-        if (event.data?.source !== 'beauty-preroll-parent') return;
+            if (event.data === YT.PlayerState.PAUSED) {
+              send("paused");
+            }
 
-        if (event.data.type === 'play') {
-            player?.playVideo();
+            if (event.data === YT.PlayerState.ENDED) {
+              send("ended");
+            }
+
+            if (event.data === YT.PlayerState.BUFFERING) {
+              send("buffering");
+            }
+          },
+
+          onError(event) {
+            reportError("YouTube playback error", event.data);
+          }
         }
-    };
+      });
+    } catch (error) {
+      reportError(error.message || "Could not create player");
+    }
+  };
 
-    const api = document.createElement('script');
-    api.src = 'https://www.youtube.com/iframe_api';
-    document.head.appendChild(api);
+  window.addEventListener("message", event => {
+    if (event.origin !== PARENT_ORIGIN) return;
+    if (event.source !== window.parent) return;
+
+    const data = event.data;
+
+    if (!data || data.source !== "beauty-preroll-parent") return;
+
+    if (data.type === "play" && player && ready) {
+      try {
+        player.playVideo();
+      } catch (error) {
+        reportError(error.message);
+      }
+    }
+
+    if (data.type === "pause" && player && ready) {
+      player.pauseVideo();
+    }
+  });
+
+  // Only report API initialization failure, not normal long playback.
+  setTimeout(() => {
+    if (!ready && !apiFailed) {
+      apiFailed = true;
+      reportError("YouTube player API did not become ready");
+    }
+  }, 25000);
+
+  const api = document.createElement("script");
+  api.src = "https://www.youtube.com/iframe_api";
+  api.onerror = () => {
+    apiFailed = true;
+    reportError("Could not load YouTube's player API");
+  };
+  document.head.appendChild(api);
 })();
 </script>
 </body>
