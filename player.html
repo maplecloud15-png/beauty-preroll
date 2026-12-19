@@ -7,18 +7,17 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Beauty Pre-Roll Player</title>
 <style>
-html,body,#player {
-  margin:0;
-  padding:0;
-  width:100%;
-  height:100%;
-  overflow:hidden;
-  background:#000;
+html, body, #player {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
 }
-#player,
 #player iframe {
-  width:100%!important;
-  height:100%!important;
+  width: 100% !important;
+  height: 100% !important;
 }
 </style>
 </head>
@@ -30,6 +29,7 @@ html,body,#player {
   "use strict";
 
   const SOURCE = "beauty-preroll-wrapper";
+  const PARENT_ORIGIN = "https://www.youtube.com";
 
   let player = null;
   let ready = false;
@@ -37,24 +37,22 @@ html,body,#player {
 
   function send(type, extra = {}) {
     window.parent.postMessage({
-      source:SOURCE,
+      source: SOURCE,
       type,
       ...extra
-    }, "*");
+    }, PARENT_ORIGIN);
+  }
+
+  function reportError(message, code) {
+    send("error", {
+      message: message || "YouTube player error",
+      code: code ?? null
+    });
   }
 
   function stopProgress() {
     clearInterval(progressTimer);
     progressTimer = null;
-  }
-
-  function disableCaptions() {
-    if (!player || !ready) return;
-
-    try {
-      player.unloadModule("captions");
-      player.setOption("captions", "track", {});
-    } catch (_) {}
   }
 
   function startProgress() {
@@ -65,90 +63,88 @@ html,body,#player {
 
       try {
         send("progress", {
-          currentTime:player.getCurrentTime(),
-          duration:player.getDuration(),
-          state:player.getPlayerState()
+          currentTime: player.getCurrentTime(),
+          duration: player.getDuration()
         });
       } catch (_) {}
-    }, 200);
+    }, 250);
   }
 
   window.onYouTubeIframeAPIReady = function() {
-    const videoId =
-      new URLSearchParams(location.search).get("v");
+    const videoId = new URLSearchParams(location.search).get("v");
 
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId || "")) {
-      send("error", {message:"Invalid video ID"});
+      reportError("Invalid video ID");
       return;
     }
 
-    player = new YT.Player("player", {
-      videoId,
-      width:"100%",
-      height:"100%",
-      playerVars:{
-        autoplay:1,
-        controls:0,
-        playsinline:1,
-        rel:0,
-        modestbranding:1,
-        enablejsapi:1,
-        origin:location.origin,
-        cc_load_policy:0,
-        iv_load_policy:3,
-        disablekb:1,
-        fs:0
-      },
-      events:{
-        onReady(event) {
-          ready = true;
-          disableCaptions();
-          send("ready");
-
-          try {
-            event.target.playVideo();
-          } catch (_) {}
+    try {
+      player = new YT.Player("player", {
+        videoId,
+        width: "100%",
+        height: "100%",
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          playsinline: 1,
+          rel: 0,
+          modestbranding: 1,
+          enablejsapi: 1,
+          origin: location.origin,
+          cc_load_policy: 0,
+          iv_load_policy: 3,
+          disablekb: 1,
+          fs: 0
         },
+        events: {
+          onReady(event) {
+            ready = true;
+            send("ready");
 
-        onStateChange(event) {
-          if (event.data === YT.PlayerState.PLAYING) {
-            disableCaptions();
-            startProgress();
-            send("playing");
-          }
+            try {
+              event.target.playVideo();
+            } catch (_) {}
+          },
 
-          if (event.data === YT.PlayerState.PAUSED) {
+          onStateChange(event) {
+            if (event.data === YT.PlayerState.PLAYING) {
+              send("playing");
+              startProgress();
+            }
+
+            if (event.data === YT.PlayerState.PAUSED) {
+              send("paused");
+              stopProgress();
+            }
+
+            if (event.data === YT.PlayerState.BUFFERING) {
+              send("buffering");
+            }
+
+            if (event.data === YT.PlayerState.ENDED) {
+              stopProgress();
+              send("ended");
+            }
+          },
+
+          onError(event) {
             stopProgress();
-            send("paused");
+            reportError("YouTube playback error", event.data);
           }
-
-          if (event.data === YT.PlayerState.BUFFERING) {
-            send("buffering");
-          }
-
-          if (event.data === YT.PlayerState.ENDED) {
-            stopProgress();
-            send("ended");
-          }
-        },
-
-        onError(event) {
-          stopProgress();
-          send("error", {code:event.data});
         }
-      }
-    });
+      });
+    } catch (error) {
+      reportError(error.message);
+    }
   };
 
   window.addEventListener("message", event => {
+    if (event.origin !== PARENT_ORIGIN) return;
     if (event.source !== window.parent) return;
 
     const data = event.data;
 
-    if (!data || data.source !== "beauty-preroll-parent") {
-      return;
-    }
-
+    if (!data || data.source !== "beauty-preroll-parent") return;
     if (!player || !ready) return;
 
     if (data.type === "play") {
@@ -163,29 +159,17 @@ html,body,#player {
       stopProgress();
       player.stopVideo();
     }
-
-    if (data.type === "captions-off") {
-      disableCaptions();
-    }
   });
 
   setTimeout(() => {
     if (!ready) {
-      send("error", {
-        message:"YouTube player API did not become ready"
-      });
+      reportError("YouTube player API did not become ready");
     }
   }, 25000);
 
   const api = document.createElement("script");
   api.src = "https://www.youtube.com/iframe_api";
-
-  api.onerror = () => {
-    send("error", {
-      message:"Could not load YouTube player API"
-    });
-  };
-
+  api.onerror = () => reportError("Could not load YouTube player API");
   document.head.appendChild(api);
 })();
 </script>
