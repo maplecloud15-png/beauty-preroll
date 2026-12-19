@@ -8,28 +8,38 @@
 <title>Beauty Pre-Roll Player</title>
 <style>
 html,body,#player {
-  margin:0;padding:0;width:100%;height:100%;
-  overflow:hidden;background:#000;
+  margin:0;
+  padding:0;
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  background:#000;
 }
+#player,
 #player iframe {
-  width:100%!important;height:100%!important;
+  width:100%!important;
+  height:100%!important;
 }
 </style>
 </head>
 <body>
 <div id="player"></div>
+
 <script>
 (() => {
   "use strict";
 
   const SOURCE = "beauty-preroll-wrapper";
+
   let player = null;
   let ready = false;
   let progressTimer = null;
 
   function send(type, extra = {}) {
     window.parent.postMessage({
-      source: SOURCE, type, ...extra
+      source:SOURCE,
+      type,
+      ...extra
     }, "*");
   }
 
@@ -40,6 +50,7 @@ html,body,#player {
 
   function disableCaptions() {
     if (!player || !ready) return;
+
     try {
       player.unloadModule("captions");
       player.setOption("captions", "track", {});
@@ -48,23 +59,23 @@ html,body,#player {
 
   function startProgress() {
     stopProgress();
+
     progressTimer = setInterval(() => {
       if (!player || !ready) return;
-      try {
-        const currentTime = player.getCurrentTime();
-        const duration = player.getDuration();
 
+      try {
         send("progress", {
-          currentTime,
-          duration,
-          state: player.getPlayerState()
+          currentTime:player.getCurrentTime(),
+          duration:player.getDuration(),
+          state:player.getPlayerState()
         });
       } catch (_) {}
     }, 200);
   }
 
   window.onYouTubeIframeAPIReady = function() {
-    const videoId = new URLSearchParams(location.search).get("v");
+    const videoId =
+      new URLSearchParams(location.search).get("v");
 
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId || "")) {
       send("error", {message:"Invalid video ID"});
@@ -93,26 +104,34 @@ html,body,#player {
           ready = true;
           disableCaptions();
           send("ready");
-          try { event.target.playVideo(); } catch (_) {}
+
+          try {
+            event.target.playVideo();
+          } catch (_) {}
         },
+
         onStateChange(event) {
           if (event.data === YT.PlayerState.PLAYING) {
             disableCaptions();
             startProgress();
             send("playing");
           }
+
           if (event.data === YT.PlayerState.PAUSED) {
             stopProgress();
             send("paused");
           }
+
           if (event.data === YT.PlayerState.BUFFERING) {
             send("buffering");
           }
+
           if (event.data === YT.PlayerState.ENDED) {
             stopProgress();
             send("ended");
           }
         },
+
         onError(event) {
           stopProgress();
           send("error", {code:event.data});
@@ -125,29 +144,48 @@ html,body,#player {
     if (event.source !== window.parent) return;
 
     const data = event.data;
-    if (!data || data.source !== "beauty-preroll-parent") return;
+
+    if (!data || data.source !== "beauty-preroll-parent") {
+      return;
+    }
+
     if (!player || !ready) return;
 
-    if (data.type === "play") player.playVideo();
-    if (data.type === "pause") player.pauseVideo();
+    if (data.type === "play") {
+      player.playVideo();
+    }
+
+    if (data.type === "pause") {
+      player.pauseVideo();
+    }
+
     if (data.type === "stop") {
       stopProgress();
       player.stopVideo();
     }
-    if (data.type === "captions-off") disableCaptions();
+
+    if (data.type === "captions-off") {
+      disableCaptions();
+    }
   });
 
   setTimeout(() => {
-    if (!ready) send("error", {
-      message:"YouTube player API did not become ready"
-    });
+    if (!ready) {
+      send("error", {
+        message:"YouTube player API did not become ready"
+      });
+    }
   }, 25000);
 
   const api = document.createElement("script");
   api.src = "https://www.youtube.com/iframe_api";
-  api.onerror = () => send("error", {
-    message:"Could not load YouTube player API"
-  });
+
+  api.onerror = () => {
+    send("error", {
+      message:"Could not load YouTube player API"
+    });
+  };
+
   document.head.appendChild(api);
 })();
 </script>
