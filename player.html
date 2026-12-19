@@ -1,0 +1,83 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Beauty Pre-Roll Player</title>
+<style>
+html,body,#player {
+    margin:0;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:#000;
+}
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+(() => {
+    const id = new URLSearchParams(location.search).get('v');
+
+    function send(type, detail = {}) {
+        parent.postMessage({
+            source: 'beauty-preroll-wrapper',
+            type,
+            ...detail
+        }, '*');
+    }
+
+    if (!id || !/^[\w-]{11}$/.test(id)) {
+        send('error', {message:'Invalid advertisement video ID.'});
+        return;
+    }
+
+    let player;
+
+    window.onYouTubeIframeAPIReady = () => {
+        player = new YT.Player('player', {
+            videoId: id,
+            playerVars: {
+                autoplay: 1,
+                controls: 0,
+                playsinline: 1,
+                rel: 0,
+                origin: location.origin
+            },
+            events: {
+                onReady: event => {
+                    send('ready');
+                    event.target.playVideo();
+                },
+                onStateChange: event => {
+                    if (event.data === YT.PlayerState.ENDED) {
+                        send('ended');
+                    }
+                },
+                onError: event => {
+                    send('error', {
+                        message: 'YouTube player error ' + event.data
+                    });
+                }
+            }
+        });
+    };
+
+    window.onmessage = event => {
+        if (event.data?.source !== 'beauty-preroll-parent') return;
+
+        if (event.data.type === 'play') {
+            player?.playVideo();
+        }
+    };
+
+    const api = document.createElement('script');
+    api.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(api);
+})();
+</script>
+</body>
+</html>
