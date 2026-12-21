@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Beauty Pre-Roll Player</title>
+
 <style>
 html, body, #player {
   margin: 0;
@@ -15,12 +15,14 @@ html, body, #player {
   overflow: hidden;
   background: #000;
 }
+
 #player iframe {
   width: 100% !important;
   height: 100% !important;
 }
 </style>
 </head>
+
 <body>
 <div id="player"></div>
 
@@ -34,6 +36,9 @@ html, body, #player {
   let player = null;
   let ready = false;
   let progressTimer = null;
+
+  let currentVolume = 100;
+  let currentlyMuted = false;
 
   function send(type, extra = {}) {
     window.parent.postMessage({
@@ -70,6 +75,24 @@ html, body, #player {
     }, 250);
   }
 
+  function applyVolume() {
+    if (!player || !ready) return;
+
+    try {
+      player.setVolume(
+        Math.max(0,Math.min(100,currentVolume))
+      );
+
+      if (currentlyMuted || currentVolume === 0) {
+        player.mute();
+      } else {
+        player.unMute();
+      }
+    } catch (error) {
+      console.warn("Beauty Pre-Roll volume error:",error);
+    }
+  }
+
   window.onYouTubeIframeAPIReady = function() {
     const videoId = new URLSearchParams(location.search).get("v");
 
@@ -83,6 +106,7 @@ html, body, #player {
         videoId,
         width: "100%",
         height: "100%",
+
         playerVars: {
           autoplay: 1,
           controls: 0,
@@ -96,9 +120,13 @@ html, body, #player {
           disablekb: 1,
           fs: 0
         },
+
         events: {
           onReady(event) {
             ready = true;
+
+            applyVolume();
+
             send("ready");
 
             try {
@@ -129,7 +157,10 @@ html, body, #player {
 
           onError(event) {
             stopProgress();
-            reportError("YouTube playback error", event.data);
+            reportError(
+              "YouTube playback error",
+              event.data
+            );
           }
         }
       });
@@ -158,19 +189,53 @@ html, body, #player {
     if (data.type === "stop") {
       stopProgress();
       player.stopVideo();
+      return;
+    }
+
+    // Volume slider support
+    if (data.type === "volume") {
+      const volume = Number(data.volume);
+
+      if (Number.isFinite(volume)) {
+        currentVolume = Math.max(
+          0,
+          Math.min(100,volume)
+        );
+
+        applyVolume();
+      }
+    }
+
+    // Mute button support
+    if (data.type === "mute") {
+      currentlyMuted = Boolean(data.muted);
+      applyVolume();
+    }
+
+    // Captions remain disabled.
+    if (data.type === "captions-off") {
+      try {
+        player.unloadModule("captions");
+      } catch (_) {}
     }
   });
 
   setTimeout(() => {
     if (!ready) {
-      reportError("YouTube player API did not become ready");
+      reportError(
+        "YouTube player API did not become ready"
+      );
     }
-  }, 25000);
+  },25000);
 
   const api = document.createElement("script");
   api.src = "https://www.youtube.com/iframe_api";
-  api.onerror = () => reportError("Could not load YouTube player API");
+  api.onerror = () => {
+    reportError("Could not load YouTube player API");
+  };
+
   document.head.appendChild(api);
+
 })();
 </script>
 </body>
